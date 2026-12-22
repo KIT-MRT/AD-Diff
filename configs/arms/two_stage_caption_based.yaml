@@ -1,0 +1,53 @@
+# Two-stage approach, caption-based proposer (main results table).
+# Proposer: Qwen3.8 captions 20 sampled images per set and lists 10 hypotheses from the captions, in 3 rounds.
+# Ranker: SigLIP 2 AUROC over all images. Judge: gpt-oss-120b. Modes: single, null, multi.
+# Usage: python main.py --config <benchmark config> --base-config configs/arms/two_stage_caption_based.yaml
+# (complete config: it replaces configs/base.yaml; see configs/arms/README.md)
+
+project: AD-Diff_Bench
+wandb: true
+
+data:
+  mode: "csv"
+  root: ./data/pairedimagesets/
+  name: Data
+  group1: "A"
+  group2: "B"
+  purity: 1.0
+  subset: False
+  max_full_dataset_samples: 1000
+
+context_mode: red_bbox
+
+captioner:
+  model: Qwen/Qwen3.8-27B
+  prompt: CAPTIONING_PROMPT
+
+proposer:
+  method: LLMProposer
+  model: Qwen/Qwen3.8-27B
+  num_rounds: 3
+  num_samples: 20
+  sampling_method: random
+  prompt: CLIP_FRIENDLY_SHORT
+  presence_penalty: 0.0
+
+ranker:
+  method: CLIPRanker
+  model: google/siglip2-giant-opt-patch16-384
+  max_num_samples: null
+  classify_threshold: 0.3
+  sort_key: "auroc"
+  sort_descending: True
+
+evaluator:
+  method: LLMEvaluator
+  model: openai/gpt-oss-120b
+  n_hypotheses: 5
+  think: True
+  greedy: False
+
+difference_modes: [single, "null", multi]
+ranker_modes:
+  multi:
+    multi_redundancy: text_cosine

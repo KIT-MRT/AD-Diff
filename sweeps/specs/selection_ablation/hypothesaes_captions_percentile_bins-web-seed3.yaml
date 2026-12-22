@@ -1,0 +1,9 @@
+kind: pairedimagesets
+key: hypothesaes_captions_percentile_bins-web-seed3
+run_name: hypothesaes_captions_percentile_bins-web-seed3
+project_name: AD-Diff_Bench
+bench_root: data/pairedimagesets/AD-Diff_Bench
+base_config: configs/arms/selection_ablation/hypothesaes_captions_percentile_bins.yaml
+purity: 1.0
+root_seed: 20261120
+expected: 180

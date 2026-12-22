@@ -1,0 +1,11 @@
+kind: ad_datasets
+key: two_stage_image_based-annotation-multi-seed2
+run_name: two_stage_image_based-annotation-multi-seed2
+project_name: AD-Diff_Bench
+bench_root: metadata_filtered/multi_difference/patches_with_padding/pad0-5_color0-0-0/concentration_1_0
+base_config: configs/arms/two_stage_image_based.yaml
+purity: 1.0
+concentration: 1.0
+root_seed: 20261119
+expected: 56
+difference_mode: multi

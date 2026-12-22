@@ -1,0 +1,11 @@
+kind: ad_datasets
+key: full_set_feature_based-annotation-no-difference-comparison-seed3
+run_name: full_set_feature_based-annotation-no-difference-comparison-seed3
+project_name: AD-Diff_Bench
+bench_root: metadata_filtered/null_comparison/single/patches_with_padding/pad0-5_color0-0-0/concentration_1_0
+base_config: configs/arms/full_set_feature_based.yaml
+purity: 1.0
+concentration: 1.0
+root_seed: 20261120
+expected: 279
+difference_mode: 'null'

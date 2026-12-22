@@ -1,14 +1,60 @@
 # file modified from original Apache-2.0 licensed code from https://github.com/Understanding-Visual-Datasets/VisDiff
 # see LICENSE and NOTICE files in the root directory for details
 
-from typing import Dict, List, Tuple
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from typing import Dict, List, Optional, Tuple
 import json
+import re
 import math
 
-import numpy as np
 from tqdm import tqdm
 
 from serve.utils_llm import get_llm_output
+
+
+class UnparseableJudgeAnswerError(RuntimeError):
+    """The judge returned something that is not one of the scores it was asked for.
+
+    Raised instead of silently recording 0: a 0 means "the judge read this hypothesis and called it
+    incorrect", an unparseable answer means "we do not know what the judge thought", and scoring the
+    second as the first would be a wrong number indistinguishable from a real one.
+
+    An EMPTY verdict is a reasoning-only generation: vLLM withholds the choice grammar until the
+    harmony final channel opens, so a sample that ends inside the analysis channel returns '' although
+    the constraint was sent and honoured. It is rare and clears on re-sampling, so empty verdicts are
+    re-sampled up to JUDGE_VERDICT_ATTEMPTS times before this is raised. A NON-empty verdict outside
+    the rubric (e.g. "10") raises at once: it can only come from a server where the constraint does
+    not bind, and a retry would hide it.
+    """
+# The judge's admissible verdicts, in ONE place: passed as from_choices to constrain the server, and
+# validated against on the way back.
+JUDGE_CHOICES = ("0", "1", "2")
+JUDGE_VERDICT_ATTEMPTS = 3   # fresh samples before an empty verdict is treated as a real failure
+# `evaluator.max_workers`: judge requests in flight at once within one evaluate() call. Default = n_hypotheses;
+# 1 restores the sequential loop. Same requests and cache keys either way, so every cached verdict is unchanged
+# (a fresh greedy generation can still differ in rare cases, as vLLM is not batch-invariant).
+JUDGE_MAX_WORKERS_KEY = "max_workers"
+# `evaluator.judge_label`: the name under which this judge's verdicts are stored, and the namespace that keeps
+# several judges' verdicts of one config apart (`judge/<label>/acc@1`, ...). When unset it is derived from model +
+# think (+ greedy), e.g. "gpt-oss-120b-think". Safe for wandb metric keys and sweep-name tags: letters, digits,
+# '.', '_', '-'; no '/' and no spaces.
+JUDGE_LABEL_KEY = "judge_label"
+JUDGE_LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# Printed once per run by main.evaluate() when the ranked list is empty (every metric is then NaN in single mode).
+EMPTY_CANDIDATE_MARKER = "EMPTY CANDIDATE LIST: no hypotheses to score for this run"
+
+
+def judge_label_for(args: Dict) -> str:
+    """The judge label of an LLMEvaluator config: explicit `judge_label`, else derived from model/think/greedy."""
+    label = args.get(JUDGE_LABEL_KEY)
+    if label is None:
+        model = str(args.get("model") or "judge").rstrip("/").split("/")[-1]
+        label = f"{model}-{'think' if args.get('think') else 'nothink'}" + ("-greedy" if args.get("greedy") else "")
+    if not isinstance(label, str) or not JUDGE_LABEL_RE.match(label):
+        raise ValueError(f"evaluator.{JUDGE_LABEL_KEY} must match {JUDGE_LABEL_RE.pattern} (letters, digits, '.', '_', '-'; "
+                         f"it names wandb metric keys and sweep tags), got {label!r}")
+    return label
 
 
 class LLMEvaluator:
@@ -120,7 +166,91 @@ Response: """
     def __init__(self, args: Dict):
         self.args = args
         self.llm_hostname = args.get("eval_llm_hostname", "localhost")
-        print(f"Initialized evaluator with LLM hostname: {self.llm_hostname}")
+        self.judge_label = judge_label_for(args)
+        print(f"Initialized evaluator with LLM hostname: {self.llm_hostname} "
+              f"(judge requests in flight per call: {self.judge_workers()}; judge_label={self.judge_label})")
+
+    def judge_workers(self) -> int:
+        """`evaluator.max_workers`: verdict requests in flight at once; default n_hypotheses, floor 1."""
+        mw = self.args.get(JUDGE_MAX_WORKERS_KEY)
+        n = int(mw) if mw is not None else int(self.args.get("n_hypotheses") or 1)
+        return max(1, n)
+
+    def _verdicts(self, texts: List[str], gt_a: str, gt_b: str) -> List[Tuple[int, str, str]]:
+        """_verdict() over `texts`, results in INPUT order, up to judge_workers() requests in flight.
+
+        One thread per in-flight request, like components/proposer.py's caption_dataset and serve/utils_clip.py.
+        A failure propagates in input order (the first text whose verdict raised), as a sequential loop would;
+        the verdicts still in flight are cancelled where not yet started and otherwise finish on their own.
+        """
+        texts = list(texts)
+        workers = min(self.judge_workers(), len(texts))
+        if workers <= 1:
+            return [self._verdict(t, gt_a, gt_b) for t in tqdm(texts)]
+        out: List[Tuple[int, str, str]] = []
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="judge") as ex:
+            futures = [ex.submit(self._verdict, t, gt_a, gt_b) for t in texts]
+            bar = tqdm(total=len(futures))
+            try:
+                for f in futures:
+                    out.append(f.result())
+                    bar.update(1)
+            except BaseException:
+                for f in futures:
+                    f.cancel()
+                raise
+            finally:
+                bar.close()
+        return out
+
+    def _verdict(self, text: str, gt_a: str, gt_b: str) -> Tuple[int, str, str]:
+        """One judged string -> (score in 0..2, raw answer, reasoning). Every verdict goes through here, so all of
+        them share one retry policy, one set of refusals and one cache behaviour:
+
+          reasoning-only generation  content '' (or None) although the grammar was sent and honoured (see
+                                     UnparseableJudgeAnswerError) -> re-sampled up to JUDGE_VERDICT_ATTEMPTS
+                                     times (only the first attempt reads the cache), then RAISE.
+          verdict outside the rubric a NON-empty answer not in JUDGE_CHOICES ("3", "10", "-1") -> raise
+                                     immediately; a retry would hide a real protocol break.
+          no hypotheses              the METHOD returned nothing -> scored by the caller, not here.
+
+        A judge that cannot answer aborts the run instead of scoring anything: a skipped config is an
+        asymmetric risk on small benchmarks and may depend on the method's output.
+        """
+        prompt = self.user_prompt.format(hypothesis=text, gt_a=gt_a, gt_b=gt_b)
+        answer, reasoning = None, None
+        for attempt in range(JUDGE_VERDICT_ATTEMPTS):
+            answer, reasoning = get_llm_output(
+                prompt, self.args["model"], vllm_hostname=self.llm_hostname, think=self.args["think"],
+                greedy=self.args["greedy"], from_choices=JUDGE_CHOICES, system_prompt=self.system_prompt,
+                use_cache=(attempt == 0),
+            )
+            if answer is not None and answer.strip():
+                break
+            logging.warning(
+                f"[evaluator] judge returned NO verdict ({answer!r}) for hypothesis={text!r} "
+                f"(reasoning_len={len(reasoning) if isinstance(reasoning, str) else None}) -- a "
+                f"reasoning-only generation; re-sampling ({attempt + 1} of {JUDGE_VERDICT_ATTEMPTS})."
+            )
+        if answer is None or not answer.strip():
+            raise UnparseableJudgeAnswerError(
+                f"judge returned no verdict on {JUDGE_VERDICT_ATTEMPTS} consecutive samples for "
+                f"hypothesis={text!r}. model={self.args['model']} host={self.llm_hostname}. "
+                "An empty content with reasoning present is a reasoning-only generation (the server "
+                "withholds the choice grammar until the harmony final channel opens); it normally "
+                "clears on re-sample, so this many in a row is treated as a real failure. Aborting "
+                "rather than scoring: a skipped config is an asymmetric risk and may depend on the "
+                "method's output."
+            )
+        if answer.strip() not in JUDGE_CHOICES:
+            raise UnparseableJudgeAnswerError(
+                f"judge returned {answer!r}, which is not one of {JUDGE_CHOICES}. "
+                f"model={self.args['model']} host={self.llm_hostname} hypothesis={text!r}. "
+                "A constrained (from_choices) call returned a verdict outside the rubric. This is a "
+                "protocol break rather than a sampling artefact: raising immediately instead of "
+                "retrying, because a retry would hide it."
+            )
+        return int(answer.strip()), answer, reasoning
 
     def evaluate(
         self, hypotheses: List[str], gt_a: str, gt_b: str
@@ -129,27 +259,153 @@ Response: """
         # verify that the hypothesis is true or false
         scores = []
         evaluated_hypotheses = []
-        for hypothesis in tqdm(hypotheses[: self.args["n_hypotheses"]]):
-            prompt = self.user_prompt.format(hypothesis=hypothesis, gt_a=gt_a, gt_b=gt_b)
-            answer, reasoning = get_llm_output(prompt, self.args["model"], vllm_hostname=self.llm_hostname, think=self.args["think"], greedy=self.args["greedy"], from_choices=("0", "1", "2"), system_prompt=self.system_prompt)
-            try:
-                if answer == None:
-                    scores.append(float('nan'))
-                else:
-                    scores.append(int(answer))
-            except ValueError:
-                scores.append(0)
-
+        judged = hypotheses[: self.args["n_hypotheses"]]
+        # Judge failures are handled in _verdict(); _verdicts() issues the calls concurrently and returns them
+        # in input order.
+        for hypothesis, (score, answer, reasoning) in zip(judged, self._verdicts(judged, gt_a, gt_b)):
+            scores.append(score)
             evaluated_hypotheses.append(
-                {"hypothesis": hypothesis, "score": scores[-1], "response": answer, "reasoning": reasoning}
+                {"hypothesis": hypothesis, "score": scores[-1], "response": answer, "reasoning": reasoning,
+                 "judge_label": self.judge_label}
             )
 
-        metrics = {
-            "acc@1": scores[0] / 2,
-            "acc@5": np.max(scores[:5]) / 2,
-            "acc@N": np.max(scores[: self.args["n_hypotheses"]]) / 2,
-        }
+        if not scores:
+            # a method may legitimately return fewer hypotheses than n_hypotheses (or none)
+            metrics = {"acc@1": float("nan"), "acc@5": float("nan"), "acc@N": float("nan")}
+        else:
+            # `scores` holds no NaN (a missing verdict raises in _verdict); _max_over_rated's NaN filtering is
+            # defence-in-depth: a missing verdict would be excluded from acc@5 / acc@N rather than scored 0 (that
+            # would charge the method for the judge), while acc@1 has no substitute for its one verdict.
+            metrics = {
+                "acc@1": scores[0] / 2,
+                "acc@5": _max_over_rated(scores[:5]) / 2,
+                "acc@N": _max_over_rated(scores[: self.args["n_hypotheses"]]) / 2,
+            }
+        # Candidate-pool size varies a lot across methods and affects acc@1/acc@5 independently of method
+        # quality (more candidates for the ranker to surface a good one), so it is reported alongside them.
+        metrics["n_candidates"] = len(hypotheses)
+        metrics["judge_label"] = self.judge_label      # which judge produced acc@1 / acc@5 of this run
         return metrics, evaluated_hypotheses
+
+    # ---- the null and multi evaluation modes (components/difference_modes.py) --------------------------------------------
+    def _pair_verdicts(self, triples: List[Tuple[str, str, str]], workers: int) -> List[Tuple[int, str, str]]:
+        """_verdict() over (hypothesis, gt_a, gt_b) triples, in INPUT order, up to `workers` in flight: the same retry,
+        refusals and cache semantics as every other verdict (one request per triple, the single-mode prompt)."""
+        triples = list(triples)
+        workers = max(1, min(int(workers), len(triples))) if triples else 1
+        if workers <= 1:
+            return [self._verdict(*t) for t in triples]
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="judge") as ex:
+            futures = [ex.submit(self._verdict, *t) for t in triples]
+            try:
+                return [f.result() for f in futures]
+            except BaseException:
+                for f in futures:
+                    f.cancel()
+                raise
+
+    def _verdicts_over_parts(self, hypotheses: List[str], parts: List[str], gt_b: str, workers: int):
+        """-> per hypothesis, its verdict tuple for each part: each hypothesis judged against each part separately, with
+        the single-mode prompt (Group A = the part, Group B = the shared group 2)."""
+        flat = self._pair_verdicts([(h, p, gt_b) for h in hypotheses for p in parts], workers)
+        R = len(parts)
+        return [flat[i * R:(i + 1) * R] for i in range(len(hypotheses))]
+
+    def evaluate_null(self, hypotheses: List[str], gt_a: str, gt_b: str, data: Dict,
+                      judge_indices: Optional[List[int]] = None) -> Tuple[Dict, List[Dict]]:
+        """Null mode. An empty list is the approach's "no difference": no judge call, verdict 2 on a
+        null-difference config, 0 on a comparison. A null config with hypotheses: verdict 0 for each, no judge call (every
+        hypothesis is a false positive by construction). A comparison with hypotheses: judged as in single mode; on a
+        multi-difference comparison (data.group1_parts) each hypothesis against each part, its best verdict counting.
+        acc@1 / acc@5 / acc@N over the top n_hypotheses as in single mode, plus no_difference_answer (1 = empty list),
+        null_difference (the ground truth, 1 = null) and n_judge_calls.
+
+        judge_indices = the rank positions a comparison config's judge sees -- the union of every post-hoc rule's
+        significant top n_hypotheses and the unfiltered top n_hypotheses (main.evaluate via
+        components.null_statistics.judge_indices); None = the unfiltered top n_hypotheses. acc@1 / acc@5 / acc@N
+        stay the UNFILTERED list's; verdicts_by_rank (JSON {rank: verdict}) carries every judged verdict, and each row its
+        rank, for tools/null_eval.py, which scores every rule after the run."""
+        from components import difference_modes as DM
+        null = DM.is_null(data)
+        parts = DM.gt_parts(data)
+        n_top = min(self.args["n_hypotheses"], len(hypotheses))
+        if judge_indices is None:
+            idx = list(range(n_top))
+        else:
+            idx = [int(i) for i in judge_indices]
+            if idx != sorted(set(idx)) or any(i < 0 or i >= len(hypotheses) for i in idx) or not set(range(n_top)) <= set(idx):
+                raise ValueError(f"judge_indices must be sorted distinct ranks of the {len(hypotheses)} hypotheses including the "
+                                 f"top {n_top}, got {judge_indices!r}")
+        rows: List[Dict] = []
+        n_calls = 0
+        by_rank: Dict[int, int] = {}
+        if not hypotheses:
+            scores = [2 if null else 0]
+            rows.append({"hypothesis": None, "score": scores[0], "response": None,
+                         "reasoning": "empty list = no-difference answer (null mode): "
+                                      + ("correct on a null-difference config" if null else "wrong: this config has a difference")
+                                      + "; no judge call", "judge_label": self.judge_label})
+        elif null:
+            scores = [0] * n_top
+            rows = [{"hypothesis": h, "score": 0, "rank": i, "response": None,
+                     "reasoning": "null-difference config: any hypothesis is a false positive; no judge call",
+                     "judge_label": self.judge_label} for i, h in enumerate(hypotheses[:n_top])]
+        else:
+            judged = [hypotheses[i] for i in idx]
+            if parts:
+                per = self._verdicts_over_parts(judged, parts, gt_b, self.judge_workers())
+                n_calls = len(judged) * len(parts)
+                best = [max(v[0] for v in vs) for vs in per]
+                rows = [{"hypothesis": h, "score": sc, "rank": i, "part_scores": json.dumps({p: v[0] for p, v in zip(parts, vs)}),
+                         "response": json.dumps([v[1] for v in vs]), "reasoning": json.dumps([v[2] for v in vs]),
+                         "judge_label": self.judge_label} for i, h, sc, vs in zip(idx, judged, best, per)]
+            else:
+                verdicts = self._verdicts(judged, gt_a, gt_b)
+                n_calls = len(judged)
+                best = [v[0] for v in verdicts]
+                rows = [{"hypothesis": h, "score": v[0], "rank": i, "response": v[1], "reasoning": v[2],
+                         "judge_label": self.judge_label} for i, h, v in zip(idx, judged, verdicts)]
+            by_rank = dict(zip(idx, best))
+            scores = [by_rank[i] for i in range(n_top)]
+        metrics = {"acc@1": scores[0] / 2, "acc@5": max(scores[:5]) / 2, "acc@N": max(scores) / 2,
+                   "no_difference_answer": 0.0 if hypotheses else 1.0, "null_difference": 1.0 if null else 0.0,
+                   "n_judge_calls": n_calls, "n_candidates": len(hypotheses), "judge_label": self.judge_label,
+                   "difference_mode": "null", "n_judged": len(by_rank),
+                   "verdicts_by_rank": json.dumps({str(i): s for i, s in sorted(by_rank.items())})}
+        return metrics, rows
+
+    def evaluate_multi(self, hypotheses: List[str], gt_b: str, data: Dict) -> Tuple[Dict, List[Dict]]:
+        """Multi mode: the first MULTI_MAX_HYPOTHESES (25) hypotheses, each judged against each ground-
+        truth part (data.group1_parts) with the single-mode prompt; difference_modes.multi_metrics gives concept_recall,
+        r_concept_recall, average_precision (and hypothesis_precision). evaluator.max_workers caps the requests in
+        flight (default 25 here: up to 25 x k calls per config)."""
+        from components import difference_modes as DM
+        parts = DM.gt_parts(data)
+        if not parts:
+            raise ValueError("multi mode needs a multi-difference config (data.group1_parts)")
+        judged = hypotheses[: DM.MULTI_MAX_HYPOTHESES]
+        mw = self.args.get(JUDGE_MAX_WORKERS_KEY)
+        per = self._verdicts_over_parts(judged, parts, gt_b, int(mw) if mw is not None else DM.MULTI_MAX_HYPOTHESES)
+        S = [[DM.score_of(v[0]) for v in vs] for vs in per]
+        metrics = DM.multi_metrics(S, len(parts))
+        metrics.update({"n_differences": len(parts), "n_judged": len(judged), "n_judge_calls": len(judged) * len(parts),
+                        "n_candidates": len(hypotheses), "judge_label": self.judge_label, "difference_mode": "multi"})
+        rows = [{"hypothesis": h, "rank": i + 1, "best_score": max(v[0] for v in vs),
+                 "part_scores": json.dumps({p: v[0] for p, v in zip(parts, vs)}),
+                 "response": json.dumps([v[1] for v in vs]), "reasoning": json.dumps([v[2] for v in vs]),
+                 "judge_label": self.judge_label} for i, (h, vs) in enumerate(zip(judged, per))]
+        return metrics, rows
+
+
+def _max_over_rated(scores: List[float]) -> float:
+    """max over the verdicts that EXIST; NaN only when none does.
+
+    np.nanmax would do this, but it emits `RuntimeWarning: All-NaN slice encountered` on the
+    all-failed case and returns NaN anyway -- in a sweep that warning scrolls past unread, so the
+    one case worth noticing looks identical to the ordinary one. Explicit here instead.
+    """
+    rated = [s for s in scores if not math.isnan(s)]
+    return float(max(rated)) if rated else float("nan")
 
 
 class NullEvaluator:

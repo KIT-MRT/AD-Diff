@@ -1,0 +1,10 @@
+kind: pairedimagesets
+key: hypothesaes_captions-web-no-difference-comparison-seed2
+run_name: hypothesaes_captions-web-no-difference-comparison-seed2
+project_name: AD-Diff_Bench
+bench_root: data/pairedimagesets/AD-Diff_Bench/null_comparison
+base_config: configs/arms/hypothesaes_captions.yaml
+purity: 1.0
+root_seed: 20261119
+expected: 180
+difference_mode: 'null'

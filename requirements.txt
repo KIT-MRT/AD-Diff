@@ -6,9 +6,14 @@ tqdm
 wandb
 lmdb
 openai>=1.80.0
+httpx
 pillow>=11.0.0
 seaborn
 scipy
 scikit-learn
 pyexiv2
 icrawler
+redis  # only for the optional Valkey cache backend (AD_DIFF_CACHE_BACKEND=valkey), see serve/cache_backends.py
+# Approaches that compute embeddings in the client process (feature-based, HypotheSAEs, ProtoSim) additionally need
+# torch, torchvision and transformers with CUDA support (install them to match your CUDA version), and
+# `pip install -e external/HypotheSAEs` for HypotheSAEs. The Claude arms need `anthropic` (tools/claude_batch.py).

@@ -1,0 +1,63 @@
+# Selection ablation: ProtoSim, Fisher test ranked by p.
+# configs/arms/protosim.yaml with Fisher-test selection (see hypothesaes_captions_fisher_test.yaml).
+# Usage: python main.py --config <benchmark config> --base-config configs/arms/selection_ablation/protosim_fisher_test.yaml
+# (complete config: it replaces configs/base.yaml; see configs/arms/README.md)
+
+project: AD-Diff_Bench
+wandb: true
+
+data:
+  mode: "csv"
+  root: ./data/pairedimagesets/
+  name: Data
+  group1: "A"
+  group2: "B"
+  purity: 1.0
+  subset: False
+  max_full_dataset_samples: null
+
+context_mode: centered
+
+captioner:
+  model: Qwen/Qwen3.8-27B
+  prompt: CAPTIONING_PROMPT
+
+proposer:
+  describer_max_tokens: 512
+  method: ProtoSimProposer
+  checkpoint: ~/protosim-checkpoints/ad_v06_c_dinov3l/checkpoint.pth
+  bank_corpus: ad_v06_c_dinov3l
+  num_prototypes: 1024
+  cache_activations: true
+  readout: dot
+  model: Qwen/Qwen3.8-27B
+  min_support: 5
+  fdr_q: 0.05
+  montage_mode: crop
+  montage_examples: 10
+  montage_dir: $TMPDIR/protosim_montages
+  both_grids: false
+  crop_layout: separate
+  annotation_max_enrichment: 2.0
+  batch_size: 64
+  device: cuda
+  selection:
+    method: fisher_bh
+    direction: marginal
+    invert_negatives: false
+    num_hypotheses: 10
+    rank_by: p
+    gate: false
+
+ranker:
+  method: NullRanker
+  classify_threshold: 0.0
+
+evaluator:
+  method: LLMEvaluator
+  model: openai/gpt-oss-120b
+  n_hypotheses: 5
+  think: True
+  greedy: False
+
+difference_modes: [single, "null", multi]

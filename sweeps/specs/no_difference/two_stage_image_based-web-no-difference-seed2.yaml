@@ -1,0 +1,10 @@
+kind: pairedimagesets
+key: two_stage_image_based-web-no-difference-seed2
+run_name: two_stage_image_based-web-no-difference-seed2
+project_name: AD-Diff_Bench
+bench_root: data/pairedimagesets/AD-Diff_Bench/null_difference
+base_config: configs/arms/two_stage_image_based.yaml
+purity: 1.0
+root_seed: 20261119
+expected: 180
+difference_mode: 'null'

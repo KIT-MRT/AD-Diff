@@ -1,0 +1,53 @@
+# Proprietary models: single-stage image-based approach with Claude Sonnet 5.5.
+# configs/arms/single_stage_image_based.yaml with Claude Sonnet 5.5 as the VLM (100 images per set, downscaled to at
+# most 200 x 400 px).
+# Requests go through the Anthropic Message Batches API: plan, count, submit, fetch and import them with
+# tools/claude_batch.py first; the run then reads every answer from the cache (serve/utils_claude.py).
+# Captions are Qwen3.8's (the caption cache of the Qwen3.8 caption-based arms).
+# Usage: python main.py --config <benchmark config> --base-config configs/arms/proprietary_models/claude_sonnet_5_5_single_stage_image_based.yaml
+# (complete config: it replaces configs/base.yaml; see configs/arms/README.md)
+
+project: AD-Diff_Bench
+wandb: true
+data:
+  mode: csv
+  root: ./data/pairedimagesets/
+  name: Data
+  group1: A
+  group2: B
+  purity: 1.0
+  subset: false
+  max_full_dataset_samples: 1000
+context_mode: red_bbox
+captioner:  # not used by the image-based approaches
+  model: Qwen/Qwen3-VL-30B-A3B-Instruct
+  prompt: CAPTIONING_PROMPT
+proposer:
+  method: VLMMultipleImageProposer
+  model: claude-sonnet-5-5
+  num_rounds: 1
+  num_samples: 100
+  sampling_method: random
+  prompt1: VLM_USER_PROMPT_GROUP_1
+  prompt2: VLM_USER_PROMPT_GROUP_2
+  prompt3: VLM_USER_PROMPT_RESPONSE
+  system_prompt: VLM_SYSTEM_PROMPT_ZEROSHOT
+  greedy: false
+  claude:
+    max_tokens: 1024
+    thinking: 'off'
+    effort: null
+    image_resize:
+      short_side: 200
+      long_side: 400
+ranker:
+  method: NullRanker
+  classify_threshold: 0.0
+evaluator:
+  method: LLMEvaluator
+  model: openai/gpt-oss-120b
+  n_hypotheses: 5
+  think: true
+  greedy: false
+difference_modes:
+- single

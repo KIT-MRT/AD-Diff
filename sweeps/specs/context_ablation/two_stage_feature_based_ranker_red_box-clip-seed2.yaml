@@ -1,0 +1,10 @@
+kind: ad_datasets
+key: two_stage_feature_based_ranker_red_box-clip-seed2
+run_name: two_stage_feature_based_ranker_red_box-clip-seed2
+project_name: AD-Diff_Bench
+bench_root: clip_filtered/patches_with_padding/pad0-5_color0-0-0_aligned
+base_config: configs/arms/context_ablation/two_stage_feature_based_ranker_red_box.yaml
+purity: 1.0
+concentration: 1.0
+root_seed: 20261119
+expected: 80

@@ -1,0 +1,10 @@
+kind: ad_datasets
+key: single_stage_image_based-clip-tight-crop-seed3
+run_name: single_stage_image_based-clip-tight-crop-seed3
+project_name: AD-Diff_Bench
+bench_root: clip_filtered/patches_no_padding_aligned
+base_config: configs/arms/single_stage_image_based.yaml
+purity: 1.0
+concentration: 1.0
+root_seed: 20261120
+expected: 80

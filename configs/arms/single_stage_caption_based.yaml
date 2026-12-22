@@ -1,0 +1,57 @@
+# Single-stage approach, caption-based (main results table).
+# Qwen3.8 reads the captions of 100 sampled images per set and returns 5 hypotheses ranked by importance in one
+# call; no ranker. In null mode it may answer "NO DIFFERENCE". Modes: single, null, multi.
+# Usage: python main.py --config <benchmark config> --base-config configs/arms/single_stage_caption_based.yaml
+# (complete config: it replaces configs/base.yaml; see configs/arms/README.md)
+
+project: AD-Diff_Bench
+wandb: true
+
+data:
+  mode: "csv"
+  root: ./data/pairedimagesets/
+  name: Data
+  group1: "A"
+  group2: "B"
+  purity: 1.0
+  subset: False
+  max_full_dataset_samples: 1000
+
+context_mode: red_bbox
+
+captioner:
+  model: Qwen/Qwen3.8-27B
+  prompt: CAPTIONING_PROMPT
+
+proposer:
+  method: LLMProposer
+  model: Qwen/Qwen3.8-27B
+  num_rounds: 1
+  num_samples: 100
+  sampling_method: random
+  prompt: CLIP_FRIENDLY_ZEROSHOT
+  greedy: true
+  max_tokens: 512
+  structured_output: {bullets: 5}
+
+ranker:
+  method: NullRanker
+  classify_threshold: 0.0
+
+evaluator:
+  method: LLMEvaluator
+  model: openai/gpt-oss-120b
+  n_hypotheses: 5
+  think: True
+  greedy: False
+
+difference_modes: [single, "null", multi]
+proposer_modes:
+  "null":
+    prompt: CLIP_FRIENDLY_ZEROSHOT_NULL
+    structured_output: {bullets: 5, alternative: NO DIFFERENCE}
+    no_difference_answer: NO DIFFERENCE
+  multi:
+    prompt: CLIP_FRIENDLY_ZEROSHOT_MULTI
+    structured_output: {bullets: 25, min_bullets: 2}
+    max_tokens: 1536

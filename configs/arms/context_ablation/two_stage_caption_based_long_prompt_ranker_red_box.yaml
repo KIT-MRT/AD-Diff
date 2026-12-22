@@ -1,0 +1,50 @@
+# Context ablation: two-stage caption-based, ranker sees red-box crops (CR).
+# context_ablation/two_stage_caption_based_long_prompt.yaml with the ranker shown the red-box crops (views.ranker).
+# Usage: python main.py --config <benchmark config> --base-config configs/arms/context_ablation/two_stage_caption_based_long_prompt_ranker_red_box.yaml
+# (complete config: it replaces configs/base.yaml; see configs/arms/README.md)
+
+project: AD-Diff_Bench
+wandb: true
+
+data:
+  mode: "csv"
+  root: ./data/pairedimagesets/
+  name: Data
+  group1: "A"
+  group2: "B"
+  purity: 1.0
+  subset: False
+  max_full_dataset_samples: 1000
+
+context_mode: red_bbox
+
+captioner:
+  model: Qwen/Qwen3.8-27B
+  prompt: CAPTIONING_PROMPT
+
+proposer:
+  method: LLMProposer
+  model: Qwen/Qwen3.8-27B
+  num_rounds: 3
+  num_samples: 20
+  sampling_method: random
+  prompt: CLIP_FRIENDLY
+
+ranker:
+  method: CLIPRanker
+  model: google/siglip2-giant-opt-patch16-384
+  max_num_samples: null
+  classify_threshold: 0.3
+  sort_key: "auroc"
+  sort_descending: True
+
+evaluator:
+  method: LLMEvaluator
+  model: openai/gpt-oss-120b
+  n_hypotheses: 5
+  think: True
+  greedy: False
+
+views:
+  ranker:
+    patch_variant: pad0-5_c0-0-0_bbox255-0-0_th5

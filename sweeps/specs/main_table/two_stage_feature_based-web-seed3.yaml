@@ -1,0 +1,9 @@
+kind: pairedimagesets
+key: two_stage_feature_based-web-seed3
+run_name: two_stage_feature_based-web-seed3
+project_name: AD-Diff_Bench
+bench_root: data/pairedimagesets/AD-Diff_Bench
+base_config: configs/arms/two_stage_feature_based.yaml
+purity: 1.0
+root_seed: 20261120
+expected: 180

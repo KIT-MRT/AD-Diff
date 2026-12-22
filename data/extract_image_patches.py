@@ -759,7 +759,7 @@ class WaymoPatchFromJsonIterator(WaymoPolarsIterator):
                 pad_factor=self.patch_pad_factor,
                 fill_color=self.patch_fill_color
             )
-            assert patch_top_left == patch_entry.patch_data.patch_top_left, f"Patch top left corner after cropping does not match the one stored in the json file for patch {patch_entry.patchpath}. This indicates an inconsistency between the stored patch data and the actual image. Please check the json file and the image at {image_path} for this patch."
+            assert patch_top_left == patch_entry.patch_data.patch_top_left, f"Patch top left corner after cropping does not match the one stored in the json file for patch {patch_entry.patchpath}. This indicates an inconsistency between the stored patch data and the actual image. Please check the json file and the image at {patch_entry.patch_data.original_image_path} for this patch."
             yield patch, patch_entry.patch_data, patch_entry.patchpath
 
 

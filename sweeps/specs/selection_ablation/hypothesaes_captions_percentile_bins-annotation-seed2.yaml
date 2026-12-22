@@ -1,0 +1,10 @@
+kind: ad_datasets
+key: hypothesaes_captions_percentile_bins-annotation-seed2
+run_name: hypothesaes_captions_percentile_bins-annotation-seed2
+project_name: AD-Diff_Bench
+bench_root: metadata_filtered/splits_with_ground_truth/patches_with_padding/pad0-5_color0-0-0/concentration_1_0
+base_config: configs/arms/selection_ablation/hypothesaes_captions_percentile_bins.yaml
+purity: 1.0
+concentration: 1.0
+root_seed: 20261119
+expected: 279

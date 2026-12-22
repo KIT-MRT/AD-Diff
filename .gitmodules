@@ -1,0 +1,3 @@
+[submodule "external/HypotheSAEs"]
+	path = external/HypotheSAEs
+	url = https://github.com/KIT-MRT/HypotheSAEs.git

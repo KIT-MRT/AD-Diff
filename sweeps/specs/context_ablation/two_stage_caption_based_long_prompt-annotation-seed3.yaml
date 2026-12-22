@@ -1,0 +1,10 @@
+kind: ad_datasets
+key: two_stage_caption_based_long_prompt-annotation-seed3
+run_name: two_stage_caption_based_long_prompt-annotation-seed3
+project_name: AD-Diff_Bench
+bench_root: metadata_filtered/splits_with_ground_truth/patches_with_padding/pad0-5_color0-0-0/concentration_1_0
+base_config: configs/arms/context_ablation/two_stage_caption_based_long_prompt.yaml
+purity: 1.0
+concentration: 1.0
+root_seed: 20261120
+expected: 279

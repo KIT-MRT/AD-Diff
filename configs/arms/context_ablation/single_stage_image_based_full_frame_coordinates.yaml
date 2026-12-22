@@ -1,0 +1,55 @@
+# Context ablation: single-stage image-based, full camera frames + box coordinates (F).
+# configs/arms/single_stage_image_based.yaml; the proposer sees the full camera frame and the object's bounding box as
+# coordinates in the prompt (views.proposer).
+# Usage: python main.py --config <benchmark config> --base-config configs/arms/context_ablation/single_stage_image_based_full_frame_coordinates.yaml
+# (complete config: it replaces configs/base.yaml; see configs/arms/README.md)
+
+project: AD-Diff_Bench
+wandb: true
+
+data:
+  mode: "csv"
+  root: ./data/pairedimagesets/
+  name: Data
+  group1: "A"
+  group2: "B"
+  purity: 1.0
+  subset: False
+  max_full_dataset_samples: 1000
+
+context_mode: red_bbox
+
+captioner:  # not used by the image-based approaches
+  model: Qwen/Qwen3-VL-30B-A3B-Instruct
+  prompt: CAPTIONING_PROMPT
+
+proposer:
+  method: VLMMultipleImageProposer
+  max_image_edge: 1120
+  model: Qwen/Qwen3.8-27B
+  num_rounds: 1
+  num_samples: 100
+  sampling_method: random
+  prompt1: VLM_USER_PROMPT_GROUP_1
+  prompt2: VLM_USER_PROMPT_GROUP_2
+  prompt3: VLM_USER_PROMPT_RESPONSE
+  system_prompt: VLM_SYSTEM_PROMPT_ZEROSHOT
+  truncated_list_keep_first: 5
+  max_tokens: 512
+  structured_output: {bullets: 5}
+
+ranker:
+  method: NullRanker
+  classify_threshold: 0.0
+
+evaluator:
+  method: LLMEvaluator
+  model: openai/gpt-oss-120b
+  n_hypotheses: 5
+  think: True
+  greedy: False
+
+views:
+  proposer:
+    patch_variant: full_image
+    bbox_coordinates: rel1000

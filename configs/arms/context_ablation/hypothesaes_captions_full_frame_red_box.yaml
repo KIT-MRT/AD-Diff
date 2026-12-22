@@ -1,0 +1,65 @@
+# Context ablation: HypotheSAEs on captions, full camera frames with a red box (FB).
+# configs/arms/hypothesaes_captions.yaml; the captioner sees the full camera frame with the box painted in red.
+# Usage: python main.py --config <benchmark config> --base-config configs/arms/context_ablation/hypothesaes_captions_full_frame_red_box.yaml
+# (complete config: it replaces configs/base.yaml; see configs/arms/README.md)
+
+project: AD-Diff_Bench
+wandb: true
+
+data:
+  mode: "csv"
+  root: ./data/pairedimagesets/
+  name: Data
+  group1: "A"
+  group2: "B"
+  purity: 1.0
+  subset: False
+  max_full_dataset_samples: null
+
+context_mode: red_bbox
+
+captioner:
+  max_tokens: 1024
+  model: Qwen/Qwen3.8-27B
+  prompt: CAPTIONING_PROMPT
+
+proposer:
+  max_interpretation_tokens: 256
+  annotation_max_tokens: 128
+  method: HypotheSAEsProposer
+  model: Qwen/Qwen3.8-27B
+  annotator_model: Qwen/Qwen3.8-27B
+  embedder_model: Qwen/Qwen3-Embedding-8B
+  embedder_batch_size: 32
+  embedder_model_kwargs: {dtype: bfloat16}
+  embedder_processor_kwargs: {padding_side: left}
+  num_hypotheses: 10
+  paper_faithful: false
+  allow_invalid_captions: true
+  selection:
+    method: lasso
+    lasso_model: logistic
+    feature_transform: raw
+    direction: marginal
+    invert_negatives: false
+    num_hypotheses: 10
+    rank_by: weight
+    gate: false
+  sae_batch_size: 512
+  dead_neuron_threshold_steps: 256
+
+ranker:
+  method: NullRanker
+  classify_threshold: 0.0
+
+evaluator:
+  method: LLMEvaluator
+  model: openai/gpt-oss-120b
+  n_hypotheses: 5
+  think: True
+  greedy: False
+
+views:
+  proposer:
+    patch_variant: full_image
+    paint_bbox: true

@@ -1,0 +1,10 @@
+kind: pairedimagesets
+key: full_set_feature_based-web-no-difference-seed3
+run_name: full_set_feature_based-web-no-difference-seed3
+project_name: AD-Diff_Bench
+bench_root: data/pairedimagesets/AD-Diff_Bench/null_difference
+base_config: configs/arms/full_set_feature_based.yaml
+purity: 1.0
+root_seed: 20261120
+expected: 180
+difference_mode: 'null'

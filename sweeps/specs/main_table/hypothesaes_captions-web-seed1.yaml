@@ -1,0 +1,9 @@
+kind: pairedimagesets
+key: hypothesaes_captions-web-seed1
+run_name: hypothesaes_captions-web-seed1
+project_name: AD-Diff_Bench
+bench_root: data/pairedimagesets/AD-Diff_Bench
+base_config: configs/arms/hypothesaes_captions.yaml
+purity: 1.0
+root_seed: 20261118
+expected: 180

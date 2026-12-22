@@ -1,0 +1,11 @@
+kind: ad_datasets
+key: two_stage_feature_based-annotation-multi-c0.001-seed1
+run_name: two_stage_feature_based-annotation-multi-c0.001-seed1
+project_name: AD-Diff_Bench
+bench_root: metadata_filtered/multi_difference/patches_with_padding/pad0-5_color0-0-0/concentration_0_001
+base_config: configs/arms/two_stage_feature_based.yaml
+purity: 1.0
+concentration: 0.001
+root_seed: 20261118
+expected: 45
+difference_mode: multi

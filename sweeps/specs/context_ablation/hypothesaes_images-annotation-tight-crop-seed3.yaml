@@ -1,0 +1,10 @@
+kind: ad_datasets
+key: hypothesaes_images-annotation-tight-crop-seed3
+run_name: hypothesaes_images-annotation-tight-crop-seed3
+project_name: AD-Diff_Bench
+bench_root: metadata_filtered/splits_with_ground_truth/patches_no_padding/concentration_1_0
+base_config: configs/arms/hypothesaes_images.yaml
+purity: 1.0
+concentration: 1.0
+root_seed: 20261120
+expected: 279

@@ -36,7 +36,6 @@ MANIFEST
 *.spec
 
 cache/
-serve/global_vars.py
 
 # Installer logs
 pip-log.txt
@@ -140,3 +139,16 @@ wandb/
 */test
 */train.zip
 */test.zip
+
+# VS code
+/.vscode/
+
+# Vim swap files
+*.swp
+*.swo
+
+# ad-diff generated files
+*_summary_*.txt
+/configs/sweep_*/
+
+

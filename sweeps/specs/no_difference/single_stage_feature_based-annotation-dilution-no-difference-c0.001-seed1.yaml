@@ -1,0 +1,12 @@
+kind: ad_datasets
+key: single_stage_feature_based-annotation-dilution-no-difference-c0.001-seed1
+run_name: single_stage_feature_based-annotation-dilution-no-difference-c0.001-seed1
+project_name: AD-Diff_Bench
+bench_root: metadata_filtered/dilution_null/single/patches_with_padding/pad0-5_color0-0-0/concentration_0_001
+base_config: configs/arms/single_stage_feature_based.yaml
+purity: 1.0
+concentration: 0.001
+rng_base_bench_root: metadata_filtered/splits_with_ground_truth/patches_with_padding/pad0-5_color0-0-0/concentration_0_001
+root_seed: 20261118
+expected: 172
+difference_mode: 'null'

@@ -1,0 +1,10 @@
+kind: ad_datasets
+key: single_stage_caption_based-annotation-seed1
+run_name: single_stage_caption_based-annotation-seed1
+project_name: AD-Diff_Bench
+bench_root: metadata_filtered/splits_with_ground_truth/patches_with_padding/pad0-5_color0-0-0/concentration_1_0
+base_config: configs/arms/single_stage_caption_based.yaml
+purity: 1.0
+concentration: 1.0
+root_seed: 20261118
+expected: 279
